@@ -3,7 +3,7 @@ import re
 from typing import Dict, Any, List
 from state import LectureState, GlobalSummary
 from utils.config import init_metrics, print_node_header, log_workflow_state
-from utils.llm import get_llm
+from utils.llm import get_llm, extract_text_content
 
 def clean_global_summary(text: str) -> str:
     cleaned = text.strip()
@@ -79,7 +79,7 @@ def global_summary_node(state: LectureState) -> Dict[str, Any]:
                 "- Do NOT output template placeholders. Write complete, informative sentences."
             )
             res = llm.invoke(prompt)
-            text_resp = str(res.content) if hasattr(res, 'content') else str(res)
+            text_resp = extract_text_content(res)
             text_resp = re.sub(r"^(?:User Safety:\s*\w+|Safety Rating:[^\n]+|Status:\s*\w+)\s*", "", text_resp, flags=re.IGNORECASE).strip()
 
             # Parse executive summary and study notes from response
@@ -91,13 +91,18 @@ def global_summary_node(state: LectureState) -> Dict[str, Any]:
             if sum_match:
                 summary_part = sum_match.group(1).strip()
             else:
-                summary_part = text_resp[:1000]
+                notes_split = re.split(r"\n###?\s*Study Notes[:\n]+", text_resp, maxsplit=1, flags=re.IGNORECASE)
+                summary_part = notes_split[0].strip()
 
             # Extract study notes
             notes_match = re.search(r"###?\s*Study Notes[:\n]+(.*?)(?=\n###|\n\n#|$)", text_resp, re.DOTALL | re.IGNORECASE)
             if notes_match:
                 notes_text = notes_match.group(1).strip()
-                notes_part = [n.strip().lstrip("-*• ") for n in notes_text.split("\n") if n.strip()]
+                notes_part = [
+                    re.sub(r"^(?:[-•]|\*(?!\*))\s*", "", n.strip())
+                    for n in notes_text.split("\n")
+                    if n.strip()
+                ]
             else:
                 notes_part = [d for d in combined_definitions if "N/A" not in d]
 

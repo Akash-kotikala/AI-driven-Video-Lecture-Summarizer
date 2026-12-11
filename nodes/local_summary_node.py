@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Dict, Any, List
 from state import LectureState, LocalSummary, FusedChunk
 from utils.config import init_metrics, log_workflow_state
-from utils.llm import get_llm
+from utils.llm import get_llm, extract_text_content
 
 BATCH_SIZE = 5
 
@@ -43,7 +43,7 @@ def process_batch_chunks_summary(batch: List[FusedChunk], llm, errors_logged: Li
 
     try:
         res = llm.invoke(batch_prompt)
-        content = str(res.content) if hasattr(res, 'content') else str(res)
+        content = extract_text_content(res)
         blocks = re.split(r"(?:===|###)?\s*(?:CHUNK|Section)\s*(?:ID)?\s*(\d+)\s*(?:===|###|:|\n)?", content, flags=re.IGNORECASE)
         
         if len(blocks) > 1:
@@ -54,8 +54,8 @@ def process_batch_chunks_summary(batch: List[FusedChunk], llm, errors_logged: Li
                 concepts = []
                 for l in lines:
                     if l.startswith(("-", "*", "•")):
-                        c_clean = l.lstrip("-*• ").strip()
-                        c_clean = re.sub(r"^(Important Explanation|Key Concepts|Technical Definitions|Concepts):\\s*", "", c_clean, flags=re.IGNORECASE)
+                        c_clean = re.sub(r"^(?:[-•]|\*(?!\*))\s*", "", l).replace("**", "").replace("`", "").strip()
+                        c_clean = re.sub(r"^(Important Explanation|Key Concepts|Technical Definitions|Concepts):\s*", "", c_clean, flags=re.IGNORECASE)
                         if c_clean and c_clean.lower() not in ("n/a", "none"):
                             concepts.append(c_clean)
                 concepts = concepts[:3]
@@ -66,9 +66,9 @@ def process_batch_chunks_summary(batch: List[FusedChunk], llm, errors_logged: Li
                         continue
                     if "CHUNK" in l.upper() or "====" in l:
                         continue
-                    l_clean = re.sub(r"^\d+\.\s*(Important Explanation|Key Concepts|Technical Definitions|Concepts):\\s*", "", l, flags=re.IGNORECASE)
-                    l_clean = re.sub(r"^(Important Explanation|Key Concepts|Technical Definitions|Concepts):\\s*", "", l_clean, flags=re.IGNORECASE)
-                    l_clean = l_clean.replace("**", "").replace("`", "").strip()
+                    l_clean = l.replace("**", "").replace("`", "").strip()
+                    l_clean = re.sub(r"^\d+\.\s*(Important Explanation|Key Concepts|Technical Definitions|Concepts):\s*", "", l_clean, flags=re.IGNORECASE)
+                    l_clean = re.sub(r"^(Important Explanation|Key Concepts|Technical Definitions|Concepts):\s*", "", l_clean, flags=re.IGNORECASE)
                     if not l_clean or l_clean.lower() in ("key concepts", "technical definitions", "important explanation", "concepts", "n/a", "none"):
                         continue
                     exp_lines.append(l_clean)
@@ -77,10 +77,9 @@ def process_batch_chunks_summary(batch: List[FusedChunk], llm, errors_logged: Li
                 definitions = []
                 for l in lines:
                     if "definition" in l.lower() or ":" in l:
-                        d_clean = l.lstrip("-*• ").strip()
-                        d_clean = re.sub(r"^\d+\.\s*(Important Explanation|Key Concepts|Technical Definitions|Concepts):\\s*", "", d_clean, flags=re.IGNORECASE)
-                        d_clean = re.sub(r"^(Important Explanation|Key Concepts|Technical Definitions|Concepts):\\s*", "", d_clean, flags=re.IGNORECASE)
-                        d_clean = d_clean.replace("**", "").replace("`", "").strip()
+                        d_clean = re.sub(r"^(?:[-•]|\*(?!\*))\s*", "", l).replace("**", "").replace("`", "").strip()
+                        d_clean = re.sub(r"^\d+\.\s*(Important Explanation|Key Concepts|Technical Definitions|Concepts):\s*", "", d_clean, flags=re.IGNORECASE)
+                        d_clean = re.sub(r"^(Important Explanation|Key Concepts|Technical Definitions|Concepts):\s*", "", d_clean, flags=re.IGNORECASE)
                         if d_clean and d_clean.lower() not in ("n/a", "none", "key concepts", "technical definitions", "important explanation"):
                             definitions.append(d_clean)
                 definitions = definitions[:2]

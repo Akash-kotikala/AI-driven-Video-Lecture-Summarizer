@@ -1,5 +1,32 @@
+import threading
 import torch
-from typing import Dict
+from typing import Dict, Tuple, Any
+
+_BERTSCORE_CACHE: Dict[str, Tuple[Any, Any]] = {}
+_BERTSCORE_LOCK = threading.Lock()
+
+
+def _get_bertscore_model(model_id: str):
+    if model_id in _BERTSCORE_CACHE:
+        return _BERTSCORE_CACHE[model_id]
+
+    with _BERTSCORE_LOCK:
+        if model_id in _BERTSCORE_CACHE:
+            return _BERTSCORE_CACHE[model_id]
+        from transformers import AutoTokenizer, AutoModel
+
+        try:
+            tokenizer = AutoTokenizer.from_pretrained(model_id, local_files_only=True)
+            model = AutoModel.from_pretrained(model_id, local_files_only=True)
+        except Exception:
+            tokenizer = AutoTokenizer.from_pretrained(model_id)
+            model = AutoModel.from_pretrained(model_id)
+
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        model = model.to(device)
+        _BERTSCORE_CACHE[model_id] = (tokenizer, model)
+        return tokenizer, model
+
 
 def run_bertscore_evaluation(
     candidate: str, 
@@ -21,23 +48,13 @@ def run_bertscore_evaluation(
         return default_report
 
     try:
-        from transformers import AutoTokenizer, AutoModel
-        
-        tokenizer = AutoTokenizer.from_pretrained(model_id, local_files_only=True)
-        model = AutoModel.from_pretrained(model_id, local_files_only=True)
-    except Exception as e_local:
-        # Fallback if local_files_only fails
-        try:
-            from transformers import AutoTokenizer, AutoModel
-            tokenizer = AutoTokenizer.from_pretrained(model_id)
-            model = AutoModel.from_pretrained(model_id)
-        except Exception as e_remote:
-            print(f"[BERTScore Warning] Failed to load transformer model: {e_remote}")
-            return default_report
+        tokenizer, model = _get_bertscore_model(model_id)
+    except Exception as e_remote:
+        print(f"[BERTScore Warning] Failed to load transformer model: {e_remote}")
+        return default_report
 
     try:
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-        model = model.to(device)
+        device = next(model.parameters()).device
 
         ref_inputs = tokenizer(reference, return_tensors="pt", truncation=True, max_length=512)
         cand_inputs = tokenizer(candidate, return_tensors="pt", truncation=True, max_length=512)

@@ -1,0 +1,14 @@
+.git/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+api_keys/.env
+api_keys/*.key
+api_keys/*.json
+uploads/
+scratch/
+.venv/
+venv/
+frontend/node_modules/
+frontend/dist/

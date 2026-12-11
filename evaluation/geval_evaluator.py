@@ -1,7 +1,7 @@
 import re
 import json
 from typing import Dict, Any, List
-from utils.llm import get_llm
+from utils.llm import get_llm, extract_text_content
 
 def run_geval_evaluation(
     summary: str, 
@@ -65,7 +65,7 @@ def run_geval_evaluation(
 
     try:
         response = llm.invoke(geval_prompt)
-        content = response.content if hasattr(response, 'content') else str(response)
+        content = extract_text_content(response)
         
         # Robustly extract JSON block using braces matching
         json_str = content.strip()

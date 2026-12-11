@@ -1,6 +1,6 @@
-# AI-Driven Video Lecture Summarizer MVP
+# AI-Driven Video Lecture Summarizer
 
-A clean, modular, production-ready MVP for educational lecture video processing. Built using LangGraph, LangChain, Streamlit, and Hugging Face local models.
+A modular, multi-modal lecture video summarization pipeline built with **LangGraph**, **LangChain**, **FastAPI**, **React**, and **Hugging Face** local models.
 
 ---
 
@@ -12,10 +12,10 @@ graph TD
     TranscriptNode --> CleaningNode
     CleaningNode --> ChunkingNode
     ChunkingNode --> VisualCueNode
-    
+
     VisualCueNode -->|cues exist| VisionNode
     VisualCueNode -->|no cues| FusionNode
-    
+
     VisionNode --> FusionNode
     FusionNode --> LocalSummaryNode
     LocalSummaryNode --> GlobalSummaryNode
@@ -28,105 +28,93 @@ graph TD
 
 ## Project Structure
 
-The project has been refactored into a modular layout:
-
 ```text
 project/
-├── app.py                     # Streamlit frontend entrypoint
+├── main.py                    # FastAPI ASGI entrypoint (`uvicorn main:app`)
+├── app.py                     # Optional Streamlit frontend
 ├── graph.py                   # LangGraph workflow definition & conditional routing
 ├── state.py                   # Global state definitions & type definitions
-├── requirements.txt           # Package dependencies
-├── README.md                  # Project documentation
-├── .env.example               # Template environment variables file
-├── nodes/                     # Workflow nodes
+├── requirements.txt           # Python dependencies
+├── Dockerfile                 # Multi-stage production container (React + FastAPI)
+├── .dockerignore              # Docker build exclusions
+├── frontend/                  # Minimal React + Vite frontend
+├── api_keys/                  # Dedicated API keys & secrets configuration folder
 │   ├── __init__.py
-│   ├── transcript_node.py     # Transcribes YouTube/local files (English only)
-│   ├── cleaning_node.py       # Cleans filler words and normalizes spacing
-│   ├── chunking_node.py       # Groups text into ~60s semantic chunks
-│   ├── visual_cue_node.py     # Detects visual cues using sentence embeddings
-│   ├── vision_node.py         # Performs frame analysis using local VLM
-│   ├── fusion_node.py         # Fuses transcripts and visual descriptions
-│   ├── local_summary_node.py  # Generates local batched summaries
-│   ├── global_summary_node.py # Synthesizes global summaries (duration-adaptive)
-│   └── faiv_node.py           # Performs factuality verification & evidence mapping
-└── utils/                     # Utility services and helpers
-    ├── __init__.py
-    ├── config.py              # Metrics initialization and node execution loggers
-    ├── llm.py                 # Unified LLM provider invocation wrappers
-    ├── transcript.py          # YouTube transcript fetch and faster-whisper STT helpers
-    └── video.py               # YouTube ID extraction helpers
+│   ├── loader.py              # Loads api_keys/.env (with OS env var precedence)
+│   ├── .env.example           # Template environment variables file
+│   ├── .env                   # Your local API keys (gitignored)
+│   └── README.md
+├── api/                       # FastAPI application package
+│   ├── __init__.py
+│   ├── app.py                 # FastAPI app, CORS, static React serving, and API routes
+│   ├── schemas.py             # Pydantic request/response schemas
+│   ├── security.py            # Optional X-API-Key / Bearer authentication
+│   └── service.py             # Pipeline runner and upload validation
+├── nodes/                     # LangGraph workflow nodes
+├── evaluation/                # G-Eval & BERTScore evaluators
+└── utils/                     # LLM wrappers, transcript, video, logging, export
 ```
 
 ---
 
-## Required APIs & Keys
+## Configure API Keys (`api_keys/` Folder)
 
-Configure these keys in a `.env` file in the root directory:
+Add your keys to `api_keys/.env` (created from `api_keys/.env.example`, gitignored):
 
 ```env
-# Google Gemini API key (recommended)
-GEMINI_API_KEY=your_gemini_api_key_here
-
-# OpenRouter API key (fallback option)
-OPENROUTER_API_KEY=your_openrouter_api_key_here
-
-# Hugging Face API key (optional fallback)
-HUGGINGFACE_API_KEY=your_huggingface_api_key_here
+GEMINI_API_KEY=your_key_here
+OPENROUTER_API_KEY=
+HUGGINGFACE_API_KEY=
+API_ACCESS_KEY=
 ```
+
+> **Production / Cloud Deployment**: Set these variables in your platform's environment settings. OS environment variables always take precedence over `.env` files.
 
 ---
 
-## How to Run
+## Run with FastAPI + React
 
-1. **Install Dependencies**:
+1. **Install Backend Dependencies**:
    ```bash
    pip install -r requirements.txt
    ```
 
-2. **Configure Environment Variables**:
-   Copy `.env.example` to `.env` and fill in your API keys.
-
-3. **Start the Streamlit Dashboard**:
+2. **Build the React Frontend (served directly by FastAPI at `/`)**:
    ```bash
-   streamlit run app.py
+   cd frontend
+   npm install
+   npm run build
+   cd ..
    ```
 
-4. **Run Unit Tests**:
-   To verify nodes:
+3. **Start the FastAPI Server**:
    ```bash
-   python -m unittest test_nodes.py
+   uvicorn main:app --host 127.0.0.1 --port 8000
    ```
-   To verify the FAIV node and extraction metrics:
+   - React App: `http://localhost:8000/`
+   - Swagger Docs: `http://localhost:8000/docs`
+
+   *(Optional frontend dev mode with hot reload on `http://localhost:5173`: run `npm run dev` inside `frontend/` while FastAPI runs on port `8000`.)*
+
+4. **Available FastAPI Endpoints**:
+   - `GET /health` — Service health, graph readiness, and configured LLM provider flags
+   - `GET /api/info` — API metadata
+   - `POST /api/v1/summarize` — Summarize a YouTube URL, video ID, or local path
+   - `POST /api/v1/summarize/upload` — Upload a video/audio file and summarize
+   - `POST /api/v1/export/{fmt}` — Download summary as `md`, `txt`, or `pdf`
+
+5. **Docker Deployment**:
    ```bash
-   python -m unittest test_faiv_checker.py
+   docker build -t video-lecture-summarizer .
+   docker run -p 8000:8000 --env-file api_keys/.env video-lecture-summarizer
    ```
 
 ---
 
-## Input & Output Example
+## Run Tests
 
-### Example Input
-* **YouTube URL**: `https://www.youtube.com/watch?v=1j0X9QMF--M`
-* **Local Path**: `d:\videos\lecture_gradient_descent.mp4`
-
-### Example Output
-
-The Streamlit UI displays exactly three sections:
-
-#### 1. Lecture Summary
-> Neural networks are inspired by the biological nervous system and consist of layers of interconnected artificial neurons. This lecture explores how parameters (weights and biases) are adjusted via optimization processes like Gradient Descent to minimize discrepancy errors captured by a Loss Function.
-
-#### 2. Study Notes
-* Vectors represent physical quantities that possess both magnitude and direction.
-* Scalars represent physical measurements with magnitude only (e.g. temperature, time).
-* Gradient descent adjusts parameter weights dynamically to optimize performance.
-
-#### 3. Evidence Mapping
-* **Summary Statement**  
-  Neural networks use layers of interconnected nodes.  
-  ↓  
-  **Transcript Evidence**  
-  `"...neural networks consist of input, hidden, and output layers to process values..."`  
-  ↓  
-  **Timestamp**  
-  `00:12 - 00:35`
+```bash
+python -m unittest test_fastapi.py
+python -m unittest test_nodes.py
+python -m unittest test_faiv_checker.py
+```

@@ -5,7 +5,10 @@ from state import LectureState, PipelineMetrics
 def init_metrics(state: LectureState) -> PipelineMetrics:
     m = state.get("metrics")
     if m and isinstance(m, dict):
-        return dict(m)
+        copied = dict(m)
+        copied["node_timings"] = dict(m.get("node_timings") or {})
+        copied["errors_logged"] = list(m.get("errors_logged") or [])
+        return copied
     return {
         "total_execution_time": 0.0,
         "node_timings": {},

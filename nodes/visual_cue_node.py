@@ -1,4 +1,5 @@
 import time
+import threading
 from typing import Dict, Any, List
 from state import LectureState, VisualCue
 from utils.config import init_metrics, print_node_header, log_workflow_state
@@ -14,22 +15,26 @@ REFERENCE_VISUAL_PHRASES = [
 
 SIMILARITY_THRESHOLD = 0.35
 _EMBEDDING_MODEL = None
+_EMBEDDING_LOCK = threading.Lock()
 
 def get_embedding_model():
     global _EMBEDDING_MODEL
     if _EMBEDDING_MODEL is not None and _EMBEDDING_MODEL is not False:
         return _EMBEDDING_MODEL
 
-    try:
-        from sentence_transformers import SentenceTransformer
+    with _EMBEDDING_LOCK:
+        if _EMBEDDING_MODEL is not None and _EMBEDDING_MODEL is not False:
+            return _EMBEDDING_MODEL
         try:
-            _EMBEDDING_MODEL = SentenceTransformer("all-MiniLM-L6-v2", local_files_only=True)
-        except Exception:
-            _EMBEDDING_MODEL = SentenceTransformer("all-MiniLM-L6-v2")
-        return _EMBEDDING_MODEL
-    except Exception as e:
-        print(f"[VisualCueNode Warning] Failed to load sentence-transformers: {e}")
-        return None
+            from sentence_transformers import SentenceTransformer
+            try:
+                _EMBEDDING_MODEL = SentenceTransformer("all-MiniLM-L6-v2", local_files_only=True)
+            except Exception:
+                _EMBEDDING_MODEL = SentenceTransformer("all-MiniLM-L6-v2")
+            return _EMBEDDING_MODEL
+        except Exception as e:
+            print(f"[VisualCueNode Warning] Failed to load sentence-transformers: {e}")
+            return None
 
 def visual_cue_node(state: LectureState) -> Dict[str, Any]:
     t0 = time.time()

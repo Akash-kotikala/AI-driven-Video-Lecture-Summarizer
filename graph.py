@@ -63,3 +63,14 @@ def create_lecture_summarizer_graph():
     workflow.add_edge("EvaluationNode", END)
 
     return workflow.compile()
+
+
+_COMPILED_GRAPH = None
+
+
+def get_lecture_summarizer_graph():
+    """Return a cached compiled LangGraph workflow for server reuse."""
+    global _COMPILED_GRAPH
+    if _COMPILED_GRAPH is None:
+        _COMPILED_GRAPH = create_lecture_summarizer_graph()
+    return _COMPILED_GRAPH

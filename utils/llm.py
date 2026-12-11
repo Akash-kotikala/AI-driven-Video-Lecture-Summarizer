@@ -1,12 +1,18 @@
 import os
 import requests
-from dotenv import load_dotenv
 from typing import Any
+from api_keys.loader import (
+    load_api_keys,
+    get_gemini_api_key,
+    get_openrouter_api_key,
+    get_huggingface_api_key,
+    has_any_llm_key,
+)
 
 def call_openrouter(prompt: str, api_key: str, model: str = None) -> str:
     headers = {
         "Authorization": f"Bearer {api_key.strip()}",
-        "HTTP-Referer": "http://localhost:8501",
+        "HTTP-Referer": os.getenv("OPENROUTER_REFERER", "http://localhost:8000"),
         "X-Title": "AI Lecture Summarizer",
         "Content-Type": "application/json"
     }
@@ -87,9 +93,32 @@ class LLMResponse:
     def __init__(self, content: str):
         self.content = content
 
+
+def extract_text_content(response_or_content: Any) -> str:
+    """Normalize LangChain AIMessage / Gemini multi-part block lists into plain text."""
+    raw = response_or_content.content if hasattr(response_or_content, "content") else response_or_content
+    if isinstance(raw, list):
+        chunks = []
+        for item in raw:
+            if isinstance(item, dict):
+                if "text" in item and item["text"] is not None:
+                    chunks.append(str(item["text"]))
+                elif item.get("type") == "text":
+                    chunks.append(str(item.get("content", "")))
+            elif hasattr(item, "text") and item.text is not None:
+                chunks.append(str(item.text))
+            elif isinstance(item, str):
+                chunks.append(item)
+            else:
+                chunks.append(str(item))
+        return "".join(chunks)
+    if raw is None:
+        return ""
+    return str(raw)
+
 class UnifiedLLM:
     def invoke(self, prompt_input: Any) -> Any:
-        load_dotenv()
+        load_api_keys()
 
         if isinstance(prompt_input, list):
             parts = []
@@ -110,10 +139,10 @@ class UnifiedLLM:
         errors = []
 
         # 1. Try Google Gemini API
-        gemini_key = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
-        if gemini_key and len(gemini_key) > 10:
+        gemini_key = get_gemini_api_key()
+        if gemini_key:
             from langchain_google_genai import ChatGoogleGenerativeAI
-            gemini_models = ["gemini-1.5-flash", "gemini-2.0-flash", "gemini-1.5-pro"]
+            gemini_models = ["gemini-2.0-flash", "gemini-2.5-flash", "gemini-1.5-flash", "gemini-1.5-pro"]
             gemini_errors = []
             
             # Try via LangChain library first
@@ -124,7 +153,7 @@ class UnifiedLLM:
                         google_api_key=gemini_key,
                         temperature=0.2
                     )
-                    return llm.invoke(prompt_input)
+                    return LLMResponse(extract_text_content(llm.invoke(prompt_input)))
                 except Exception as ex:
                     gemini_errors.append(f"langchain_{g_model} failed: {ex}")
             
@@ -139,8 +168,8 @@ class UnifiedLLM:
             errors.append(f"Gemini API Error (all models and fallback attempts failed): {'; '.join(gemini_errors)}")
 
         # 2. Try OpenRouter API
-        openrouter_key = (os.getenv("OPENROUTER_API_KEY") or os.getenv("OPENAI_API_KEY") or "").strip()
-        if openrouter_key and len(openrouter_key) > 10:
+        openrouter_key = get_openrouter_api_key()
+        if openrouter_key:
             try:
                 # Do not override with "openrouter/free" which is invalid, use default free model
                 content = call_openrouter(prompt_str, openrouter_key)
@@ -149,8 +178,8 @@ class UnifiedLLM:
                 errors.append(f"OpenRouter API Error: {ex}")
 
         # 3. Try Hugging Face API
-        hf_key = (os.getenv("HUGGINGFACE_API_KEY") or os.getenv("HF_TOKEN") or "").strip()
-        if hf_key and len(hf_key) > 5:
+        hf_key = get_huggingface_api_key()
+        if hf_key:
             try:
                 content = call_huggingface(prompt_str, hf_key)
                 return LLMResponse(content)
@@ -163,17 +192,9 @@ class UnifiedLLM:
             raise ValueError("No valid AI Provider key configured.")
 
 def get_llm():
-    load_dotenv()
-    
-    gemini_key = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
-    openrouter_key = (os.getenv("OPENROUTER_API_KEY") or os.getenv("OPENAI_API_KEY") or "").strip()
-    hf_key = (os.getenv("HUGGINGFACE_API_KEY") or os.getenv("HF_TOKEN") or "").strip()
+    load_api_keys()
 
-    has_gemini = gemini_key and len(gemini_key) > 10
-    has_openrouter = openrouter_key and len(openrouter_key) > 10
-    has_hf = hf_key and len(hf_key) > 5
-
-    if not (has_gemini or has_openrouter or has_hf):
-        raise ValueError("Required API key not found. Please configure your .env file.")
+    if not has_any_llm_key():
+        raise ValueError("Required API key not found. Please configure api_keys/.env or environment variables.")
 
     return UnifiedLLM()

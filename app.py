@@ -1,13 +1,12 @@
-import streamlit as st
-import time
-import os
-import re
-from dotenv import load_dotenv
+
+
+from api_keys.loader import load_api_keys, has_any_llm_key
 from graph import create_lecture_summarizer_graph
 from state import LectureState, PipelineMetrics
+from utils.export import make_pdf_bytes
 
-# Load environment variables
-load_dotenv(override=True)
+# Load environment variables from api_keys/.env (and root .env fallback)
+load_api_keys()
 
 # Page Setup & Styling for Premium UI
 st.set_page_config(
@@ -16,7 +15,7 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded"
 )
-#HEllo 
+
 st.markdown("""
 <style>
     .main-title {
@@ -55,59 +54,12 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-def make_pdf_bytes(text: str) -> bytes:
-    """Generates a standard PDF byte stream in pure Python."""
-    lines = text.replace("(", "\\(").replace(")", "\\)").split("\n")
-    stream_content = "BT\n/F1 12 Tf\n70 800 Td\n14 TL\n"
-    for line in lines:
-        # Wrap lines for basic PDF view
-        chunks = [line[i:i+80] for i in range(0, len(line), 80)]
-        for chunk in chunks:
-            stream_content += f"({chunk}) Tj T*\n"
-    stream_content += "ET\n"
-    
-    stream_len = len(stream_content.encode("utf-8", "ignore"))
-    
-    pdf_content = (
-        "%PDF-1.4\n"
-        "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
-        "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
-        "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n"
-        "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n"
-        "5 0 obj\n"
-        f"<< /Length {stream_len} >>\n"
-        "stream\n"
-        f"{stream_content}"
-        "endstream\n"
-        "endobj\n"
-        "xref\n"
-        "0 6\n"
-        "0000000000 65535 f \n"
-        "0000000009 00000 n \n"
-        "0000000056 00000 n \n"
-        "0000000111 00000 n \n"
-        "0000000212 00000 n \n"
-        "0000000282 00000 n \n"
-        "trailer\n"
-        "<< /Size 6 /Root 1 0 R >>\n"
-        "startxref\n"
-        f"{380 + stream_len}\n"
-        "%%EOF"
-    )
-    return pdf_content.encode("utf-8", "ignore")
-
 # Main Header Display
 st.markdown('<div class="main-title"> Video Lecture Summarizer </div>', unsafe_allow_html=True)
 st.markdown('<div class="sub-title">Multi-Modal Video Lecture Summarizer</div>', unsafe_allow_html=True)
 
 # API Keys Check
-has_keys = bool(
-    os.getenv("GEMINI_API_KEY") or 
-    os.getenv("GOOGLE_API_KEY") or 
-    os.getenv("OPENROUTER_API_KEY") or 
-    os.getenv("HUGGINGFACE_API_KEY") or 
-    os.getenv("HF_TOKEN")
-)
+has_keys = has_any_llm_key()
 
 # Sidebar Inputs & Execution
 with st.sidebar:
@@ -121,7 +73,7 @@ with st.sidebar:
     run_btn = st.button("🚀 Process Video", type="primary", use_container_width=True, disabled=not has_keys)
     
     if not has_keys:
-        st.error("⚠️ Setup Required: Missing API key environment variables in .env file.")
+        st.error("⚠️ Setup Required: Missing API key environment variables in api_keys/.env.")
 
 # Run Summarization Pipeline
 if run_btn:

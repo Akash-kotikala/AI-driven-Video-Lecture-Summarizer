@@ -1,5 +1,6 @@
 import re
 import time
+import threading
 from typing import Dict, Any, List
 from state import LectureState
 from utils.config import init_metrics, print_node_header, log_workflow_state
@@ -51,22 +52,26 @@ def extract_summary_statements(summary_text: str) -> List[str]:
     return statements
 
 _FAIV_EMBEDDING_MODEL = None
+_FAIV_EMBEDDING_LOCK = threading.Lock()
 
 def get_faiv_embedding_model():
     global _FAIV_EMBEDDING_MODEL
     if _FAIV_EMBEDDING_MODEL is not None:
         return _FAIV_EMBEDDING_MODEL
 
-    try:
-        from sentence_transformers import SentenceTransformer
+    with _FAIV_EMBEDDING_LOCK:
+        if _FAIV_EMBEDDING_MODEL is not None:
+            return _FAIV_EMBEDDING_MODEL
         try:
-            _FAIV_EMBEDDING_MODEL = SentenceTransformer("all-MiniLM-L6-v2", local_files_only=True)
-        except Exception:
-            _FAIV_EMBEDDING_MODEL = SentenceTransformer("all-MiniLM-L6-v2")
-        return _FAIV_EMBEDDING_MODEL
-    except Exception as e:
-        print(f"[FAIV Checker Warning] Failed to load embedding model: {e}")
-        return None
+            from sentence_transformers import SentenceTransformer
+            try:
+                _FAIV_EMBEDDING_MODEL = SentenceTransformer("all-MiniLM-L6-v2", local_files_only=True)
+            except Exception:
+                _FAIV_EMBEDDING_MODEL = SentenceTransformer("all-MiniLM-L6-v2")
+            return _FAIV_EMBEDDING_MODEL
+        except Exception as e:
+            print(f"[FAIV Checker Warning] Failed to load embedding model: {e}")
+            return None
 
 def faiv_node(state: LectureState) -> Dict[str, Any]:
     t0 = time.time()

@@ -1,5 +1,6 @@
 import os
 import time
+import threading
 import cv2
 from typing import Dict, Any, List
 from PIL import Image
@@ -9,50 +10,56 @@ from utils.config import init_metrics, print_node_header, log_workflow_state
 LOCAL_VISION_MODEL_ID = "Qwen/Qwen2.5-VL-3B-Instruct"
 _LOCAL_VISION_MODEL = None
 _LOCAL_VISION_PROCESSOR = None
+_VISION_LOAD_LOCK = threading.Lock()
+_VISION_INFER_LOCK = threading.Lock()
 
 def get_local_hf_vision_model():
     global _LOCAL_VISION_MODEL, _LOCAL_VISION_PROCESSOR
     if _LOCAL_VISION_MODEL is not None and _LOCAL_VISION_PROCESSOR is not None:
         return _LOCAL_VISION_MODEL, _LOCAL_VISION_PROCESSOR
 
-    import torch
-    from transformers import AutoProcessor
+    with _VISION_LOAD_LOCK:
+        if _LOCAL_VISION_MODEL is not None and _LOCAL_VISION_PROCESSOR is not None:
+            return _LOCAL_VISION_MODEL, _LOCAL_VISION_PROCESSOR
 
-    print(f"\n[VisionNode] Lazy loading local Hugging Face vision model '{LOCAL_VISION_MODEL_ID}'...")
+        import torch
+        from transformers import AutoProcessor
 
-    try:
-        _LOCAL_VISION_PROCESSOR = AutoProcessor.from_pretrained(LOCAL_VISION_MODEL_ID, trust_remote_code=True)
-        
-        has_cuda = torch.cuda.is_available()
-        torch_dtype = torch.float16 if has_cuda else torch.float32
-        device_map = "auto" if has_cuda else None
+        print(f"\n[VisionNode] Lazy loading local Hugging Face vision model '{LOCAL_VISION_MODEL_ID}'...")
 
         try:
-            from transformers import Qwen2_5_VLForConditionalGeneration
-            _LOCAL_VISION_MODEL = Qwen2_5_VLForConditionalGeneration.from_pretrained(
-                LOCAL_VISION_MODEL_ID,
-                torch_dtype=torch_dtype,
-                device_map=device_map,
-                trust_remote_code=True
-            )
-        except Exception:
-            from transformers import AutoModelForVision2Seq
-            _LOCAL_VISION_MODEL = AutoModelForVision2Seq.from_pretrained(
-                LOCAL_VISION_MODEL_ID,
-                torch_dtype=torch_dtype,
-                device_map=device_map,
-                trust_remote_code=True
-            )
+            _LOCAL_VISION_PROCESSOR = AutoProcessor.from_pretrained(LOCAL_VISION_MODEL_ID, trust_remote_code=True)
+            
+            has_cuda = torch.cuda.is_available()
+            torch_dtype = torch.float16 if has_cuda else torch.float32
+            device_map = "auto" if has_cuda else None
 
-        if not has_cuda and hasattr(_LOCAL_VISION_MODEL, "to"):
-            _LOCAL_VISION_MODEL.to("cpu")
+            try:
+                from transformers import Qwen2_5_VLForConditionalGeneration
+                _LOCAL_VISION_MODEL = Qwen2_5_VLForConditionalGeneration.from_pretrained(
+                    LOCAL_VISION_MODEL_ID,
+                    torch_dtype=torch_dtype,
+                    device_map=device_map,
+                    trust_remote_code=True
+                )
+            except Exception:
+                from transformers import AutoModelForVision2Seq
+                _LOCAL_VISION_MODEL = AutoModelForVision2Seq.from_pretrained(
+                    LOCAL_VISION_MODEL_ID,
+                    torch_dtype=torch_dtype,
+                    device_map=device_map,
+                    trust_remote_code=True
+                )
 
-        print(f"[VisionNode] Local vision model '{LOCAL_VISION_MODEL_ID}' successfully loaded on {'CUDA (float16)' if has_cuda else 'CPU (float32)'}!")
-        return _LOCAL_VISION_MODEL, _LOCAL_VISION_PROCESSOR
+            if not has_cuda and hasattr(_LOCAL_VISION_MODEL, "to"):
+                _LOCAL_VISION_MODEL.to("cpu")
 
-    except Exception as ex:
-        print(f"[VisionNode Error] Failed to load local vision model '{LOCAL_VISION_MODEL_ID}': {ex}")
-        return None, None
+            print(f"[VisionNode] Local vision model '{LOCAL_VISION_MODEL_ID}' successfully loaded on {'CUDA (float16)' if has_cuda else 'CPU (float32)'}!")
+            return _LOCAL_VISION_MODEL, _LOCAL_VISION_PROCESSOR
+
+        except Exception as ex:
+            print(f"[VisionNode Error] Failed to load local vision model '{LOCAL_VISION_MODEL_ID}': {ex}")
+            return None, None
 
 VISION_PROMPT = (
     "Analyze this educational lecture frame.\n"
@@ -89,7 +96,7 @@ def analyze_frame_with_hf_model(pil_img, timestamp: float, cue_text: str) -> str
         device = next(model.parameters()).device
         inputs = {k: v.to(device) for k, v in inputs.items() if hasattr(v, "to")}
 
-        with torch.no_grad():
+        with _VISION_INFER_LOCK, torch.no_grad():
             generated_ids = model.generate(**inputs, max_new_tokens=256)
             generated_ids_trimmed = [
                 out_ids[len(in_ids):] for in_ids, out_ids in zip(inputs["input_ids"], generated_ids)

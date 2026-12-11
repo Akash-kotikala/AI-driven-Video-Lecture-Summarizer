@@ -1,7 +1,23 @@
 import os
 import glob
 import tempfile
+import threading
 from typing import List, Dict, Any
+
+_WHISPER_MODEL = None
+_WHISPER_LOCK = threading.Lock()
+
+
+def get_whisper_model():
+    global _WHISPER_MODEL
+    with _WHISPER_LOCK:
+        if _WHISPER_MODEL is None:
+            from faster_whisper import WhisperModel
+            model_size = os.getenv("WHISPER_MODEL_SIZE", "tiny")
+            device = os.getenv("WHISPER_DEVICE", "cpu")
+            compute_type = os.getenv("WHISPER_COMPUTE_TYPE", "int8")
+            _WHISPER_MODEL = WhisperModel(model_size, device=device, compute_type=compute_type)
+        return _WHISPER_MODEL
 
 def fetch_youtube_transcript_api(yt_id: str) -> List[Dict[str, Any]]:
     from youtube_transcript_api import YouTubeTranscriptApi
@@ -38,8 +54,7 @@ def fetch_youtube_transcript_api(yt_id: str) -> List[Dict[str, Any]]:
 
 def transcribe_youtube_audio(yt_id: str) -> List[Dict[str, Any]]:
     import yt_dlp
-    from faster_whisper import WhisperModel
-    
+
     raw_transcript = []
     with tempfile.TemporaryDirectory() as tmpdir:
         out_prefix = os.path.join(tmpdir, "audio")
@@ -54,7 +69,7 @@ def transcribe_youtube_audio(yt_id: str) -> List[Dict[str, Any]]:
         downloaded_files = glob.glob(out_prefix + ".*")
         if downloaded_files:
             audio_file = downloaded_files[0]
-            model = WhisperModel("tiny", device="cpu", compute_type="int8")
+            model = get_whisper_model()
             segments, _ = model.transcribe(audio_file)
             for s in segments:
                 raw_transcript.append({
@@ -65,9 +80,8 @@ def transcribe_youtube_audio(yt_id: str) -> List[Dict[str, Any]]:
     return raw_transcript
 
 def transcribe_local_file(source: str) -> List[Dict[str, Any]]:
-    from faster_whisper import WhisperModel
     raw_transcript = []
-    model = WhisperModel("tiny", device="cpu", compute_type="int8")
+    model = get_whisper_model()
     segments, _ = model.transcribe(source)
     for s in segments:
         raw_transcript.append({
