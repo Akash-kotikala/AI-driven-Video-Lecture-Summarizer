@@ -1,5 +1,4 @@
 import threading
-import torch
 from typing import Dict, Tuple, Any
 
 _BERTSCORE_CACHE: Dict[str, Tuple[Any, Any]] = {}
@@ -13,6 +12,7 @@ def _get_bertscore_model(model_id: str):
     with _BERTSCORE_LOCK:
         if model_id in _BERTSCORE_CACHE:
             return _BERTSCORE_CACHE[model_id]
+        import torch
         from transformers import AutoTokenizer, AutoModel
 
         try:
@@ -54,6 +54,7 @@ def run_bertscore_evaluation(
         return default_report
 
     try:
+        import torch
         device = next(model.parameters()).device
 
         ref_inputs = tokenizer(reference, return_tensors="pt", truncation=True, max_length=512)

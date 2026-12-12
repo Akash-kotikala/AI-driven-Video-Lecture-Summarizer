@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import RichText from "./RichText.jsx";
 
 const TABS = [
   { id: "summary", label: "Global Summary" },
@@ -234,17 +235,19 @@ export default function App() {
                   </button>
                 </div>
               </div>
-              <p className="pre-wrap">{gsum.structured_summary || "No summary generated."}</p>
+              <RichText text={gsum.structured_summary || "No summary generated."} />
 
               {gsum.key_concepts?.length > 0 && (
-                <>
+                <div style={{ marginTop: "1rem" }}>
                   <strong>Key Concepts</strong>
                   <ul>
                     {gsum.key_concepts.map((c, i) => (
-                      <li key={i}>{c}</li>
+                      <li key={i}>
+                        <RichText text={c} />
+                      </li>
                     ))}
                   </ul>
-                </>
+                </div>
               )}
 
               {gsum.study_notes?.length > 0 && (
@@ -252,7 +255,9 @@ export default function App() {
                   <strong>Study Notes</strong>
                   <ul>
                     {gsum.study_notes.map((n, i) => (
-                      <li key={i}>{n}</li>
+                      <li key={i}>
+                        <RichText text={n} />
+                      </li>
                     ))}
                   </ul>
                 </div>
@@ -268,13 +273,17 @@ export default function App() {
                 localSums.map((ls) => (
                   <div className="card" key={ls.chunk_id}>
                     <strong>Chunk {ls.chunk_id + 1}</strong>
-                    <p>{ls.important_explanation}</p>
+                    <div style={{ margin: "0.5rem 0" }}>
+                      <RichText text={ls.important_explanation} />
+                    </div>
                     {ls.key_concepts?.length > 0 && (
                       <>
                         <span className="muted">Key Concepts:</span>
                         <ul>
                           {ls.key_concepts.map((c, idx) => (
-                            <li key={idx}>{c}</li>
+                            <li key={idx}>
+                              <RichText text={c} />
+                            </li>
                           ))}
                         </ul>
                       </>
@@ -284,7 +293,9 @@ export default function App() {
                         <span className="muted">Technical Definitions:</span>
                         <ul>
                           {ls.technical_definitions.map((d, idx) => (
-                            <li key={idx}>{d}</li>
+                            <li key={idx}>
+                              <RichText text={d} />
+                            </li>
                           ))}
                         </ul>
                       </div>
