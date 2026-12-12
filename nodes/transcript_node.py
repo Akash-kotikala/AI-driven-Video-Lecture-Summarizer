@@ -5,7 +5,13 @@ from typing import Dict, Any, List
 from state import LectureState, TranscriptSegment
 from utils.config import init_metrics, print_node_header, log_workflow_state
 from utils.video import extract_youtube_id
-from utils.transcript import fetch_youtube_transcript_api, transcribe_youtube_audio, transcribe_local_file
+from utils.transcript import (
+    fetch_youtube_transcript_api,
+    transcribe_youtube_audio,
+    transcribe_youtube_with_gemini,
+    transcribe_local_file,
+)
+from api_keys.loader import get_gemini_api_key
 
 def transcript_node(state: LectureState) -> Dict[str, Any]:
     t0 = time.time()
@@ -66,6 +72,17 @@ def transcript_node(state: LectureState) -> Dict[str, Any]:
                 err_msg = f"yt-dlp audio extraction / whisper STT fallback error: {ex}"
                 api_calls_made.append(err_msg)
                 metrics["errors_logged"].append(err_msg)
+        # Fallback 2: Gemini native YouTube URL understanding (works when YouTube blocks cloud IPs)
+        if not raw_transcript:
+            gemini_key = get_gemini_api_key()
+            if gemini_key:
+                try:
+                    api_calls_made.append("Gemini YouTube URL fallback")
+                    raw_transcript = transcribe_youtube_with_gemini(yt_id, gemini_key)
+                except Exception as ex_g:
+                    err_msg = f"Gemini YouTube fallback error: {ex_g}"
+                    api_calls_made.append(err_msg)
+                    metrics["errors_logged"].append(err_msg)
     elif os.path.exists(source):
         try:
             api_calls_made.append("faster-whisper local file transcription")
@@ -76,7 +93,11 @@ def transcript_node(state: LectureState) -> Dict[str, Any]:
             metrics["errors_logged"].append(err_msg)
 
     if not raw_transcript:
-        err_msg = f"Transcript Failure: Unable to fetch YouTube captions or perform speech-to-text for '{source}'."
+        detail = metrics["errors_logged"][-1] if metrics["errors_logged"] else "No transcript returned."
+        err_msg = (
+            f"Transcript Failure for '{source}': {detail} "
+            "Tip: YouTube often blocks cloud server IPs—set YOUTUBE_PROXY_URL / YOUTUBE_COOKIES_TXT in Render env, or use Upload File."
+        )
         state["error"] = err_msg
         metrics["errors_logged"].append(err_msg)
         raise ValueError(err_msg)
